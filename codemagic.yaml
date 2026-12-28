@@ -1,0 +1,37 @@
+workflows:
+  mod:
+    name: build mod
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      groups:
+        - tg
+      xcode: 27.1
+    scripts:
+      - name: submodules
+        script: git submodule update --init --recursive
+      - name: insert keys
+        script: |
+          python3 - <<'EOF'
+          import json, os
+          p = 'build-system/appstore-configuration.json'
+          c = json.load(open(p))
+          c['api_id'] = os.environ['TG_API_ID']
+          c['api_hash'] = os.environ['TG_API_HASH']
+          json.dump(c, open(p, 'w'))
+          EOF
+      - name: build
+        script: |
+          set -e
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py \
+            --cacheDir="$HOME/bazel-cache" \
+            build \
+            --configurationPath=build-system/appstore-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --buildNumber=100001 \
+            --configuration=release_arm64
+          mkdir -p out
+          find -L bazel-out -path '*bin/Telegram/Telegram.ipa' -exec cp {} out/ \;
+    artifacts:
+      - out/*.ipa
