@@ -10,6 +10,8 @@ workflows:
     scripts:
       - name: submodules
         script: git submodule update --init --recursive
+      - name: metal
+        script: xcodebuild -downloadComponent MetalToolchain
       - name: insert keys
         script: |
           python3 - <<'EOF'
