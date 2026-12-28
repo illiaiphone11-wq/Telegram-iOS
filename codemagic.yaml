@@ -22,6 +22,22 @@ workflows:
           c['api_hash'] = os.environ['TG_API_HASH']
           json.dump(c, open(p, 'w'))
           EOF
+      - name: renew profiles
+        script: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=fake" -keyout /tmp/k.pem -out /tmp/c.pem
+          python3 - <<'EOF'
+          import datetime, glob, plistlib, subprocess
+          files = glob.glob('build-system/fake-codesigning/profiles/*.mobileprovision')
+          assert files, 'no profiles found'
+          for f in files:
+              d = plistlib.loads(subprocess.check_output(['security', 'cms', '-D', '-i', f]))
+              d['ExpirationDate'] = datetime.datetime(2030, 1, 1)
+              open('/tmp/p.plist', 'wb').write(plistlib.dumps(d))
+              subprocess.check_call(['openssl', 'smime', '-sign', '-binary', '-nodetach',
+                  '-outform', 'der', '-signer', '/tmp/c.pem', '-inkey', '/tmp/k.pem',
+                  '-in', '/tmp/p.plist', '-out', f])
+              print('renewed', f)
+          EOF
       - name: build
         script: |
           set -e
