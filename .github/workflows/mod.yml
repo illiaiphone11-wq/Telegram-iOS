@@ -1,0 +1,49 @@
+name: build mod
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: select Xcode
+        run: |
+          V=$(python3 -c "import json;print(json.load(open('versions.json'))['xcode'])")
+          sudo xcode-select -s "/Applications/Xcode_${V}.app"
+
+      - name: insert keys
+        env:
+          ID: ${{ secrets.TG_API_ID }}
+          HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          p = 'build-system/appstore-configuration.json'
+          c = json.load(open(p))
+          c['api_id'] = os.environ['ID']
+          c['api_hash'] = os.environ['HASH']
+          json.dump(c, open(p, 'w'))
+          EOF
+
+      - name: build
+        run: |
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py \
+            --cacheDir="$HOME/bazel-cache" \
+            build \
+            --configurationPath=build-system/appstore-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --buildNumber=100001 \
+            --configuration=release_arm64
+          mkdir out
+          find -L bazel-out -path '*bin/Telegram/Telegram.ipa' -exec cp {} out/ \;
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: out/*.ipa
+          if-no-files-found: error
